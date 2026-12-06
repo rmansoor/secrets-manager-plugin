@@ -52,10 +52,10 @@ public final class PluginLicense {
     } catch ( LinkageError incompatible ) {
       // This PDI does not ship the plugin-licensing runtime (or ships an older one). Refuse; never run unlicensed.
       throw new KettleException( BaseMessages.getString( PKG, "PluginLicense.IncompatibleRuntime", operation,
-        ENTITLEMENT_ID ), incompatible );
+        ENTITLEMENT_ID ) + portalSuffix(), incompatible );
     } catch ( KettleException denied ) {
       throw new KettleException( BaseMessages.getString( PKG, "PluginLicense.Denied", operation, ENTITLEMENT_ID,
-        denied.getSuperMessage() ) );
+        denied.getSuperMessage() ) + portalSuffix() );
     }
   }
 
@@ -108,7 +108,7 @@ public final class PluginLicense {
   /** The log line for a capped preview, naming the plugin and how to get it licensed. */
   public static String previewNotice( String operation ) {
     return BaseMessages.getString( PKG, "PluginLicense.PreviewCapped", operation, ENTITLEMENT_ID,
-      String.valueOf( PREVIEW_ROWS ) );
+      String.valueOf( PREVIEW_ROWS ) ) + portalSuffix();
   }
 
   /** Days before the end of a grant (or of core, whichever is first) when runs start warning (CWDI-165). */
@@ -138,6 +138,75 @@ public final class PluginLicense {
     String date = java.time.Instant.ofEpochMilli( end ).atZone( java.time.ZoneId.systemDefault() ).toLocalDate().toString();
     return java.util.Optional.of( BaseMessages.getString( PKG, "PluginLicense.ExpirySoon", operation, ENTITLEMENT_ID,
       date, String.valueOf( days ) ) );
+  }
+
+  /** Kettle variable / system property with the license portal's trial page (for example in kettle.properties). */
+  public static final String PORTAL_URL_PROPERTY = "CROSSWALK_LICENSE_PORTAL_URL";
+
+  /** This plugin's license on this machine, for the dialog banner (CWDI-164). */
+  public enum State {
+    /** Licensed, not ending within {@link #EXPIRY_WARNING_DAYS} days: no banner. */
+    LICENSED,
+    /** Licensed, ending within {@link #EXPIRY_WARNING_DAYS} days (trials always are). */
+    EXPIRING,
+    /** No grant, an expired grant, or no activation: design and preview only. */
+    NOT_LICENSED,
+    /** A PDI without the plugin-licensing runtime (for example PDI CE): design and preview only. */
+    NO_RUNTIME
+  }
+
+  /** The license portal's trial/request page when configured ({@link #PORTAL_URL_PROPERTY}), else empty. */
+  public static java.util.Optional<String> portalUrl() {
+    String url = org.pentaho.di.core.util.EnvUtil.getSystemProperty( PORTAL_URL_PROPERTY );
+    return url == null || url.trim().isEmpty() ? java.util.Optional.empty() : java.util.Optional.of( url.trim() );
+  }
+
+  /** Decides the license state now; never throws. */
+  public static State state() {
+    Gate replacement = gate;
+    try {
+      if ( replacement == null ) {
+        HostRuntime.require( ENTITLEMENT_ID );
+      } else {
+        replacement.require( ENTITLEMENT_ID );
+      }
+    } catch ( LinkageError noRuntime ) {
+      return State.NO_RUNTIME;
+    } catch ( Exception denied ) {
+      return State.NOT_LICENSED;
+    }
+    return expiryNotice( "" ).isPresent() ? State.EXPIRING : State.LICENSED;
+  }
+
+  /**
+   * The dialog banner, with an SWT Link {@code <a href="...">} to the trial page when one is configured; empty when
+   * licensed and not ending soon.
+   */
+  public static java.util.Optional<String> banner() {
+    State state = state();
+    String text;
+    switch ( state ) {
+      case LICENSED:
+        return java.util.Optional.empty();
+      case EXPIRING:
+        text = expiryNotice( BaseMessages.getString( PKG, "PluginLicense.Banner.License" ) ).orElse( "" );
+        break;
+      case NO_RUNTIME:
+        text = BaseMessages.getString( PKG, "PluginLicense.Banner.NoRuntime", "", ENTITLEMENT_ID, String.valueOf( PREVIEW_ROWS ) );
+        break;
+      default:
+        text = BaseMessages.getString( PKG, "PluginLicense.Banner.NotLicensed", "", ENTITLEMENT_ID, String.valueOf( PREVIEW_ROWS ) );
+    }
+    String action = portalUrl()
+      .map( url -> BaseMessages.getString( PKG, state == State.EXPIRING ? "PluginLicense.Banner.RenewLink" : "PluginLicense.Banner.TrialLink",
+        url.replace( "\"", "%22" ) ) )
+      .orElse( BaseMessages.getString( PKG, state == State.EXPIRING ? "PluginLicense.Banner.RenewNoLink" : "PluginLicense.Banner.TrialNoLink" ) );
+    return java.util.Optional.of( text.replace( "&", "&&" ) + " " + action );
+  }
+
+  /** " Start a 30-day trial or license it at <url>." when a portal is configured, else "". */
+  static String portalSuffix() {
+    return portalUrl().map( url -> " " + BaseMessages.getString( PKG, "PluginLicense.PortalLink", url ) ).orElse( "" );
   }
 
   static void setGateForTests( Gate replacement ) {
