@@ -23,6 +23,20 @@ public final class PluginLicenseTestSupport {
     } );
   }
 
+  /** Allowed, with the license ending at the given time (epoch ms; 0 = perpetual). */
+  public static void allowUntil( long end ) {
+    PluginLicense.setGateForTests( new PluginLicense.Gate() {
+      @Override
+      public void require( String id ) {
+      }
+
+      @Override
+      public long deadline( String id ) {
+        return end;
+      }
+    } );
+  }
+
   /** Back to PDI's real licensing runtime. */
   public static void reset() {
     PluginLicense.setGateForTests( null );

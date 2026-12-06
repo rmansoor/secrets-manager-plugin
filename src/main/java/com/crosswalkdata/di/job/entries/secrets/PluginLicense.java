@@ -23,6 +23,11 @@ public final class PluginLicense {
   /** The decision source; replaced only by tests in this package. {@code null} means PDI's licensing runtime. */
   interface Gate {
     void require( String entitlementId ) throws KettleException;
+
+    /** When the grant ends (epoch ms), 0 when perpetual. */
+    default long deadline( String entitlementId ) throws Exception {
+      return 0L;
+    }
   }
 
   private static volatile Gate gate;
@@ -93,13 +98,46 @@ public final class PluginLicense {
   public static Allowance forStep( org.pentaho.di.trans.step.BaseStep step, boolean previewable )
     throws KettleException {
     boolean preview = step.getTrans() != null && step.getTrans().isPreview();
-    return forExecution( step.getStepname(), preview, previewable );
+    Allowance allowance = forExecution( step.getStepname(), preview, previewable );
+    if ( allowance == Allowance.FULL ) {
+      expiryNotice( step.getStepname() ).ifPresent( step::logBasic ); // renewal reminder; never blocks
+    }
+    return allowance;
   }
 
   /** The log line for a capped preview, naming the plugin and how to get it licensed. */
   public static String previewNotice( String operation ) {
     return BaseMessages.getString( PKG, "PluginLicense.PreviewCapped", operation, ENTITLEMENT_ID,
       String.valueOf( PREVIEW_ROWS ) );
+  }
+
+  /** Days before the end of a grant (or of core, whichever is first) when runs start warning (CWDI-165). */
+  public static final int EXPIRY_WARNING_DAYS = 30;
+
+  /**
+   * A renewal warning when this plugin's license ends within {@link #EXPIRY_WARNING_DAYS} days, else empty. Never
+   * throws and never blocks a run: any problem reading the end date means no warning.
+   */
+  public static java.util.Optional<String> expiryNotice( String operation ) {
+    return expiryNotice( operation, System.currentTimeMillis() );
+  }
+
+  static java.util.Optional<String> expiryNotice( String operation, long now ) {
+    long end;
+    try {
+      Gate replacement = gate;
+      end = replacement == null ? HostRuntime.deadline( ENTITLEMENT_ID ) : replacement.deadline( ENTITLEMENT_ID );
+    } catch ( Throwable unavailable ) {
+      return java.util.Optional.empty();
+    }
+    long left = end - now;
+    if ( end <= 0 || left <= 0 || left > EXPIRY_WARNING_DAYS * 86_400_000L ) {
+      return java.util.Optional.empty(); // perpetual, already ended (the run is refused elsewhere), or not soon
+    }
+    long days = ( left + 86_399_999L ) / 86_400_000L;
+    String date = java.time.Instant.ofEpochMilli( end ).atZone( java.time.ZoneId.systemDefault() ).toLocalDate().toString();
+    return java.util.Optional.of( BaseMessages.getString( PKG, "PluginLicense.ExpirySoon", operation, ENTITLEMENT_ID,
+      date, String.valueOf( days ) ) );
   }
 
   static void setGateForTests( Gate replacement ) {
@@ -120,6 +158,13 @@ public final class PluginLicense {
       } catch ( LicenseException e ) {
         throw new KettleException( e.getMessage() );
       }
+    }
+
+    /** When the grant stops being usable (epoch ms; the earlier of core and plugin end), 0 when perpetual. */
+    static long deadline( String entitlementId ) throws LicenseException {
+      org.pentaho.di.license.EntitlementDecision d =
+        LicenseEnforcement.inspectEntitlement( EntitlementId.of( entitlementId ) );
+      return d.isAllowed() ? d.getEffectiveDeadline() : 0L;
     }
   }
 }
