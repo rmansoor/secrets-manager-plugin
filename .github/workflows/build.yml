@@ -1,0 +1,126 @@
+name: build
+
+# Builds and tests secrets-manager-plugin and uploads target/secrets-manager-plugin-<version>.zip (unzip into data-integration/plugins/).
+# Kettle comes from the crosswalk-data PDI build (GitHub Packages of crosswalk-data/pdi-build), through
+# .github/maven-settings.xml:
+#   PDI_VERSION           repository variable, the crosswalk PDI version to compile against (default 2.1.0, the 10.1 line)
+#   PDI_PACKAGES_TOKEN    repository secret, a token that can read crosswalk-data's packages (read:packages)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  # The release workflow (release.yml) builds through here with the version it releases.
+  workflow_call:
+    inputs:
+      version:
+        description: Version to build (X.Y.Z[-pre]); written into VERSION and pom.xml first
+        type: string
+        default: ''
+    outputs:
+      version:
+        description: The version built
+        value: ${{ jobs.build.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secrets-manager-plugin-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      PDI_VERSION: ${{ vars.PDI_VERSION || '2.1.0' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # VERSION holds X.Y.Z-SNAPSHOT; a release passes the version it releases. Fails when pom.xml
+      # disagrees with VERSION (fix with scripts/version.sh sync).
+      - name: Version
+        id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          [ -z "$RELEASE_VERSION" ] || scripts/version.sh set "$RELEASE_VERSION" >/dev/null
+          echo "version=$(scripts/version.sh check)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        env:
+          PDI_PACKAGES_TOKEN: ${{ secrets.PDI_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$PDI_PACKAGES_TOKEN" ]; then
+            echo "::error::Set the PDI_PACKAGES_TOKEN secret: a token with read:packages on crosswalk-data (see RELEASING.md)"
+            exit 1
+          fi
+          mvn -B -ntp -s .github/maven-settings.xml -Dpdi.version="$PDI_VERSION" package
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-${{ github.sha }}
+          path: target/surefire-reports/
+          if-no-files-found: ignore
+
+      - name: Checksum and build notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+          cp "target/secrets-manager-plugin-$VERSION.zip" dist/
+          (cd dist && sha256sum "secrets-manager-plugin-$VERSION.zip" > "secrets-manager-plugin-$VERSION.zip.sha256")
+          cat > dist/build-info.md <<EOF
+          | Built from | |
+          |---|---|
+          | secrets-manager-plugin | $VERSION ($GITHUB_SHA) |
+          | Compiled against | crosswalk-data PDI $PDI_VERSION (Kettle from crosswalk-data/pdi-build packages) |
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: secrets-manager-plugin-${{ github.sha }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+
+  # Each push to main replaces the rolling "snapshot" pre-release with this build.
+  snapshot:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: secrets-manager-plugin-snapshot
+      cancel-in-progress: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: secrets-manager-plugin-${{ github.sha }}
+          path: out
+      - name: Replace the snapshot pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          { echo "Rolling development build of \`$GITHUB_REF_NAME\` at $GITHUB_SHA, replaced on every push. Not a release."
+            echo; cat out/build-info.md; } > notes.md
+          gh release delete snapshot --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes 2>/dev/null || true
+          for attempt in 1 2 3; do
+            gh release create snapshot --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "secrets-manager-plugin $VERSION" --notes-file notes.md out/*.zip out/*.sha256 && exit 0
+            sleep 10
+          done
+          exit 1

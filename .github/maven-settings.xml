@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven settings for CI (.github/workflows/build.yml). Kettle and the other Pentaho artifacts come from the
+  crosswalk-data PDI build's GitHub Packages; everything else from Maven Central.
+    - the pom's pentaho-public repository (Hitachi Vantara Artifactory, no longer open) is redirected there
+    - the dead java.net / netbeans repositories that old Kettle dependencies declare are redirected to Central
+  PDI_PACKAGES_TOKEN (environment) must be able to read crosswalk-data's packages.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <servers>
+    <server>
+      <id>crosswalk-pdi</id>
+      <username>x-access-token</username>
+      <password>${env.PDI_PACKAGES_TOKEN}</password>
+    </server>
+  </servers>
+  <mirrors>
+    <mirror>
+      <id>crosswalk-pdi</id>
+      <mirrorOf>pentaho-public</mirrorOf>
+      <url>https://maven.pkg.github.com/crosswalk-data/pdi-build</url>
+    </mirror>
+    <mirror>
+      <id>central-for-dead-repos</id>
+      <mirrorOf>releases.java.net,shapshots.java.net,jvnet-nexus-staging,netbeans</mirrorOf>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </mirror>
+  </mirrors>
+</settings>
