@@ -6,7 +6,7 @@
 
   <groupId>com.crosswalkdata.pdi</groupId>
   <artifactId>secrets-manager-plugin</artifactId>
-  <version>1.0.0-SNAPSHOT</version>
+  <version>0.1.0-SNAPSHOT</version>
   <name>Secrets Manager plugin for PDI</name>
   <description>Load Secrets job entry for Pentaho Data Integration: reads secrets from HashiCorp Vault, AWS Secrets Manager or Azure Key Vault into job variables, so credentials never sit in transformations or kettle.properties.</description>
 
