@@ -104,6 +104,7 @@ public class JobEntryLoadSecretsDialog extends JobEntryDialog implements JobEntr
     Button wCancel = new Button( shell, SWT.PUSH );
     wCancel.setText( msg( "System.Button.Cancel" ) );
     BaseStepDialog.positionBottomButtons( shell, new Button[] { wOK, wCancel }, margin, null );
+    org.eclipse.swt.widgets.Control wLicense = com.crosswalkdata.di.job.entries.secrets.LicenseBanner.above( shell, wOK, margin );
 
     Label wl = new Label( shell, SWT.LEFT );
     wl.setText( msg( "LoadSecretsDialog.Secrets.Label" ) );
@@ -125,7 +126,7 @@ public class JobEntryLoadSecretsDialog extends JobEntryDialog implements JobEntr
     fd.left = new FormAttachment( 0, 0 );
     fd.right = new FormAttachment( 100, 0 );
     fd.top = new FormAttachment( wl, margin );
-    fd.bottom = new FormAttachment( wOK, -margin * 2 );
+    fd.bottom = new FormAttachment( wLicense, -margin * 2 );
     wSecrets.setLayoutData( fd );
 
     wOK.addListener( SWT.Selection, e -> ok() );
