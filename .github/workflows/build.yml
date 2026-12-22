@@ -74,12 +74,33 @@ jobs:
           path: target/surefire-reports/
           if-no-files-found: ignore
 
+      # CWDI-359: the plugin package (.hpk) for the Plugin Manager (pdi-plugins, Tray, the Helix server). It is kept
+      # with the build artifacts only: not added to the snapshot or release assets until releases are approved, and
+      # not signed until the signing key service exists (sign-hpk in helix-plugin-core).
+      - name: Plugin package folder
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          rm -rf target/hpk && mkdir -p target/hpk
+          unzip -q "target/secrets-manager-plugin-$VERSION.zip" -d target/hpk
+          test -d target/hpk/secrets-manager-plugin
+
+      - id: hpk
+        uses: rmansoor/helix-plugin-core/.github/actions/build-hpk@main
+        with:
+          manifest: helix-plugin.json
+          version: ${{ steps.version.outputs.version }}
+          pdi: target/hpk/secrets-manager-plugin
+          sbom: target/bom.json
+          out: target/hpk-out
+
       - name: Checksum and build notes
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           mkdir -p dist
           cp "target/secrets-manager-plugin-$VERSION.zip" dist/
+          cp "${{ steps.hpk.outputs.package }}" dist/
           (cd dist && sha256sum "secrets-manager-plugin-$VERSION.zip" > "secrets-manager-plugin-$VERSION.zip.sha256")
           cat > dist/build-info.md <<EOF
           | Built from | |
@@ -94,6 +115,56 @@ jobs:
           path: dist/
           retention-days: 14
           if-no-files-found: error
+
+  # CWDI-359: one package serves every Kettle line in helix-plugin.json (requires.kettle) only when the plugin compiles
+  # to the same bytecode against each of them. This builds against each line and fails if any class differs: then the
+  # line needs its own package.
+  kettle-lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Kettle 9.4 (PDI 1.x) still names rhino:js:1.7R3, which only the closed Hitachi repository had; Maven Central
+      # has the same release as org.mozilla:rhino:1.7R3.
+      - name: Rhino for Kettle 9.4
+        run: |
+          mvn -B -ntp -q dependency:get -Dartifact=org.mozilla:rhino:1.7R3
+          mvn -B -ntp -q install:install-file -Dfile="$HOME/.m2/repository/org/mozilla/rhino/1.7R3/rhino-1.7R3.jar" \
+            -DgroupId=rhino -DartifactId=js -Dversion=1.7R3 -Dpackaging=jar
+      - name: Same bytecode on every Kettle line
+        env:
+          PDI_PACKAGES_TOKEN: ${{ secrets.PDI_PACKAGES_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          lines=$(python3 -c 'import json; print(" ".join(json.load(open("helix-plugin.json"))["requires"]["kettle"]))')
+          first=""
+          for line in $lines; do
+            case "$line" in
+              9.4)  pdi=1.1.0;             settings=.github/maven-settings.xml ;;
+              10.1) pdi=2.1.0;             settings=.github/maven-settings.xml ;;
+              11.1) pdi=11.1.0.0-SNAPSHOT; settings=.github/maven-settings-helix.xml ;;
+              *) echo "::error::no Kettle build known for line $line"; exit 1 ;;
+            esac
+            mvn -B -ntp -q -s "$settings" -Dpdi.version="$pdi" -DskipTests clean compile
+            (cd target/classes && find . -name '*.class' -print0 | sort -z | xargs -0 sha256sum) > "$RUNNER_TEMP/classes-$line.txt"
+            echo "Kettle $line (PDI $pdi): $(wc -l < "$RUNNER_TEMP/classes-$line.txt") classes, $(sha256sum < "$RUNNER_TEMP/classes-$line.txt" | cut -c1-16)"
+            if [ -z "$first" ]; then
+              first=$line
+            elif ! diff "$RUNNER_TEMP/classes-$first.txt" "$RUNNER_TEMP/classes-$line.txt"; then
+              echo "::error::the plugin compiles to different classes against Kettle $first and $line: build one package per line"
+              exit 1
+            fi
+          done
+          echo "Same classes on Kettle lines: $lines" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Each push to main replaces the rolling "snapshot" pre-release with this build.
   snapshot:

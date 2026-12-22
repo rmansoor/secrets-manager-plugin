@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven settings for the kettle-lines check (.github/workflows/build.yml) on the Helix 11.1 line: Kettle 11.1 comes from
+  the public GitHub Packages of rmansoor/pentaho-platform (read with the workflow's own token); every other repository a pom names goes to Maven Central.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+  <servers>
+    <server>
+      <id>helix-platform</id>
+      <username>x-access-token</username>
+      <password>${env.GITHUB_TOKEN}</password>
+    </server>
+  </servers>
+  <mirrors>
+    <mirror>
+      <id>helix-platform</id>
+      <mirrorOf>pentaho-public</mirrorOf>
+      <url>https://maven.pkg.github.com/rmansoor/pentaho-platform</url>
+    </mirror>
+    <mirror>
+      <id>central-for-the-rest</id>
+      <mirrorOf>*,!pentaho-public,!central</mirrorOf>
+      <url>https://repo.maven.apache.org/maven2</url>
+    </mirror>
+  </mirrors>
+</settings>
