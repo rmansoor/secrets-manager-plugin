@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "id": "secrets-manager-plugin",
+  "name": "Secrets manager",
+  "version": "0.0.0",
+  "vendor": "Helix",
+  "description": "Load Secrets job entry: reads secrets from HashiCorp Vault, AWS Secrets Manager or Azure Key Vault into variables.",
+  "kind": "pdi",
+  "license": "plugin.secrets-manager",
+  "requires": {
+    "kettle": [
+      "9.4",
+      "10.1",
+      "11.1"
+    ],
+    "java": 11
+  },
+  "provides": {
+    "jobEntries": [
+      "LoadSecrets"
+    ]
+  }
+}
