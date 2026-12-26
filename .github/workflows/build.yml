@@ -165,6 +165,15 @@ jobs:
             fi
           done
           echo "Same classes on Kettle lines: $lines" | tee -a "$GITHUB_STEP_SUMMARY"
+      # CWDI-399: the unit tests on Kettle 11.1 too, where TransMeta asks a step for its fields through
+      # getFields(Bowl, ...). The Kettle 11.1 here is Helix's (with the fix: rmansoor/pentaho-kettle#35), from the
+      # registry the Helix server build reads.
+      - name: Unit tests on Kettle 11.1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -s .github/maven-settings-helix.xml -Dpdi.version=11.1.0.0-SNAPSHOT clean test
 
   # Each push to main replaces the rolling "snapshot" pre-release with this build.
   snapshot:
