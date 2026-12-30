@@ -144,6 +144,9 @@ public class JobEntryLoadSecrets extends JobEntryBase implements Cloneable, JobE
   public Result execute( Result result, int nr ) {
     result.setResult( false );
     try {
+      // License gate first: no request to a secret store happens before it allows the run.
+      PluginLicense.require( getName() );
+      PluginLicense.expiryNotice( getName() ).ifPresent( this::logBasic ); // renewal reminder; never blocks
       Scope scope = Scope.valueOf( Const.NVL( value( "scope" ), "ROOT_JOB" ).trim().toUpperCase() );
       SecretClients.Store store = store();
       Map<String, String> loaded = new LinkedHashMap<>();
