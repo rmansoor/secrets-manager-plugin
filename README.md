@@ -58,3 +58,5 @@ the Helix server). Its manifest is [helix-plugin.json](helix-plugin.json); the b
 `kettle-lines` job checks that the plugin compiles to the same classes against every Kettle line the manifest names
 (9.4, 10.1, 11.1), so one package serves them all. The package is kept with the build artifacts only; it is not
 published or signed yet.
+
+<!-- CWDI-608 probe: docs-only change, do not merge -->
