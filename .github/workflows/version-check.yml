@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+name: version-check
+
+# VERSION, the pom and every other versioned file agree (scripts/version.sh check, CWDI-609). Needs no Maven and no secret,
+# runs on every pull request and push and is not path-filtered, so it can be a required check ("version check") that never
+# stays pending. The build also runs it, but a documentation-only pull request skips the build.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: version check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: VERSION and the versioned files agree
+        run: scripts/version.sh check
