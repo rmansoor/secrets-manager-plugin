@@ -41,7 +41,7 @@ Every build attaches a short `build-info.md`: the commit and the PDI version com
    during the run, the push is refused and nothing is published: run it again.
 
 A pre-release (`X.Y.Z-rc.N`) is published as a GitHub pre-release, and `main` stays on `X.Y.Z-SNAPSHOT`.
-The bump commits are pushed with the workflow token, so they don't start a new snapshot build; the next push does.
+The bump commits are pushed over SSH with the release deploy key (`RELEASE_DEPLOY_KEY`), which the "required checks" ruleset lets bypass; the push of the next snapshot commit therefore starts the snapshot build.
 
 ## Kettle
 
@@ -55,3 +55,11 @@ The repository needs:
   10.1 line; `1.x` is the 9.4 line)
 
 Local builds are unchanged: `mvn package` uses `pdi.version` from `pom.xml` and your own Maven settings.
+
+## Version from the bump labels, dry run and approval (CWBA-1312)
+Started without a version, the release workflow takes the last release tag and raises it by the highest `bump:*` label of the
+pull requests merged since (`scripts/next-version.sh`; `bump:none` never produces a version; a merged PR without exactly one
+bump label stops a real release). Run it with `dry-run` checked to see the version it would release: nothing is built,
+committed, tagged or published, and the `release` environment is not used. A real run checks first that the GitHub
+environment `release` exists and has a required reviewer (the owner creates it), builds, and then waits at the `publish` job
+until the reviewer approves. Pass `version` to release a specific version.
